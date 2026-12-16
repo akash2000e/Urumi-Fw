@@ -109,6 +109,16 @@
 #define CMD_KNIFE_OSC    0x12  // payload: [state(0=off, 1=on)]; ACK echoes cmd
 #define CMD_KNIFE_BLOWER 0x13  // payload: [duty(0..100 %)]; ACK echoes cmd
 
+// ─── Bed-level commands (BLTouch probe) ──────────────────────────────────────
+// CMD_SWITCH_GET (0x14) is answered too: 0 = not triggered ("closed"),
+// 1 = triggered ("open"), so the tool-height probe reads it like the vacuum's NC
+// switch.
+#define CMD_BLTOUCH  0x15   // payload: [BLTOUCH_*]; reply = status payload
+#define BLTOUCH_STOW     0  // 1475 us
+#define BLTOUCH_DEPLOY   1  //  650 us; also clears the trigger latch
+#define BLTOUCH_SELFTEST 2  // 1780 us; the pin cycles ~10 times
+#define BLTOUCH_RESET    3  // 2190 us; clears the alarm (blinking red)
+
 // ─── Bootloader commands (0x80–0x8F) ──────────────────────────────────────────
 // Multi-byte fields big-endian. An application NAKs CMD_BOOT_* NAK_UNSUPPORTED.
 #define CMD_ENTER_BOOT      0x80  // application: ack, then software reset
@@ -131,6 +141,7 @@ static inline bool cmdAllowsBroadcast(uint8_t cmd) {
 #define NODE_TYPE_VACUUM   0x02
 #define NODE_TYPE_KNIFE_OSC 0x03  // oscillating (drag/tangential) knife controller
 #define NODE_TYPE_BOOT     0x04  // any node, in its bootloader
+#define NODE_TYPE_BED_LEVEL 0x05 // bed-leveling module: BLTouch on an AVR128DB32
 
 // CRC-8, reflected, poly 0x8C, init 0x00, no final xor. Table in flash on AVR.
 #ifdef __AVR__

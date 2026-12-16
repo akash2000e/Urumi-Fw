@@ -47,6 +47,7 @@ static const Cmd kCommands[] = {
     { "knife_osc",    cmdKnifeOsc,    K_WRITE },
     { "knife_blower", cmdKnifeBlower, K_WRITE },
     { "laser",        cmdLaser,       K_WRITE },
+    { "bltouch",      cmdBltouch,     K_WRITE },
     { "makesafe",     cmdMakeSafe,    K_WRITE },
     // axis.cpp
     { "slot_map",     cmdSlotMap,     K_WRITE | K_BARE_READ },

@@ -50,11 +50,16 @@
 #define HAL_DEBUG_SERIAL   Serial1
 
 // ─── LED ────────────────────────────────────────────────────────────────────
-// The DB32 vacuum board (-DBOARD_DB32_VACUUM) has one LED on PA3; the others
+// The DB32 vacuum board (-DBOARD_DB32_VACUUM) has one LED on PA3, the
+// bed-leveling module (-DBOARD_DB32_BEDLEVEL) green/blue on PD5/PD4; the others
 // have an RGB LED on PF2/PF4/PF5. Here, not in the vacuum header, because the
 // core's address blink sees only board.h.
-#ifdef BOARD_DB32_VACUUM
+#if defined(BOARD_DB32_VACUUM)
 #define HAL_LED_PIN       PIN_PA3
+#elif defined(BOARD_DB32_BEDLEVEL)
+// Bed-leveling module v7: green PD5 is the address blink, blue PD4 shows the
+// probe trigger (bedlevel/bedlevel.h).
+#define HAL_LED_PIN       PIN_PD5
 #else
 // HAL_LED_PIN maps to red for protocol-compatible single-LED behaviour.
 #define HAL_LED_PIN       PIN_PF2

@@ -25,7 +25,7 @@
 #define CFG_MAX_PERIPH     8u
 #define CFG_MAX_TOOLS      8u
 #define CFG_MAX_CHAMBERS   8u
-#define CFG_BUS_ADDR_MAX   8u   // must equal BUS_ADDR_MAX (shared_state.h)
+#define CFG_BUS_ADDR_MAX   9u   // must equal BUS_ADDR_MAX (shared_state.h)
 #define CFG_NODE_STEPPER   0x01 // NODE_TYPE_STEPPER (include/common.h)
 #define CFG_NODE_KNIFE_OSC 0x03 // NODE_TYPE_KNIFE_OSC
 

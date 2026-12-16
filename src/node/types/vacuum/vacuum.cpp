@@ -8,7 +8,7 @@
 #include "common.h"
 #include "node_hooks.h"
 #ifdef NODE_HAS_PROBE_REPLY
-#include "probe_slot.h"
+#include "rs485/probe_slot.h"
 #endif
 
 // Guard against an env that compiles this type dir with the wrong identity flag.

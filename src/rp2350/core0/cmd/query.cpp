@@ -188,6 +188,18 @@ bool cmdNodeStat(const char* args) {
         case NODE_TYPE_KNIFE_OSC:
             Serial.printf(" osc %d blower %d", st.tail[0], st.tail[1]);
             break;
+        case NODE_TYPE_BED_LEVEL: {
+            // [last BLTOUCH_*][trigger latch][slot][bit0 pin, bit1 settling, bit2 armed]
+            static const char* const kBlt[] = { "stow", "deploy", "test", "reset" };
+            if (st.tailLen < 4) break;
+            Serial.printf(" bltouch %s trig %d armed %d settling %d pin %d",
+                          st.tail[0] <= BLTOUCH_RESET ? kBlt[st.tail[0]] : "?",
+                          st.tail[1], (st.tail[3] >> 2) & 1, (st.tail[3] >> 1) & 1,
+                          st.tail[3] & 1);
+            if (st.tail[2] == 0xFF) Serial.print(" slot none");
+            else                    Serial.printf(" slot %d", st.tail[2]);
+            break;
+        }
         default:                         // unknown type — dump the raw tail
             Serial.print(" tail");
             for (uint8_t i = 0; i < st.tailLen; i++) Serial.printf(" %02X", st.tail[i]);

@@ -111,7 +111,7 @@ const JOGGING_CONT = 2;
 const JOG_MAX_QUEUED = 4;
 
 /** Provisional bus-address ceiling — control_plane.cpp BUS_ADDR_MAX. */
-const BUS_ADDR_MAX = 8;
+const BUS_ADDR_MAX = 9;
 /** Stream-byte motion slots (X/Y/Z/A) — control_plane.cpp MOTION_SLOTS. */
 const MOTION_SLOTS = 4;
 /** The `get` keys the Sim models (Sim._getKey). */

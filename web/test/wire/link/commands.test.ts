@@ -66,7 +66,7 @@ describe("link/commands: reads", () => {
     it("pingAll maps every address to its result", async () => {
         await withLink(async (_l, cmd) => {
             const all = await cmd.pingAll();
-            expect(all.size).toBe(8);
+            expect(all.size).toBe(9);
             expect(all.get(1)).toBe("ok");
             expect(all.get(5)).toBe("timeout");
         });

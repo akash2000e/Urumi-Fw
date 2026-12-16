@@ -33,7 +33,7 @@ Each form of a command gets its own synopsis line.
 | [Lifecycle](#lifecycle) | `stop`, `unstop`, `unalarm`, `reset`, `uncfg`, `seqreset` |
 | [Bus and nodes](#bus-and-nodes) | `bus_include`, `bus_exclude`, `bus_enable`, `axes_enable`, `enable`, `disable`, `makesafe`, `slot_map`, `axes_map` |
 | [Node flash](#node-flash) | `nodeflash`, `nodeflash_info`, `nodeflash_invalidate`, `nodeflash_commit`, `nodeflash_end` |
-| [Peripherals](#peripherals) | `vac_servo`, `vac_pump`, `knife_osc`, `knife_blower`, `laser` |
+| [Peripherals](#peripherals) | `vac_servo`, `vac_pump`, `knife_osc`, `knife_blower`, `laser`, `bltouch` |
 | [Motion primitives](#motion-primitives) | `step`, `line`, `bez`, `hallscan` |
 | [Homing](#homing) | `home`, `leg`, `leg_abort`, `dummy_leg`, `setorigin`, `home_end` |
 | [Probe](#probe) | `probe_map`, `probe_end`, `setprobe`, `unprobe` |
@@ -812,6 +812,20 @@ A stepper node's laser; a node built without one answers `nak unsupported`.
 **Replies:** as `vac_servo`
 **Runs:** `write`; as `vac_servo`
 
+### bltouch
+
+```
+bltouch <id> stow|deploy|test|reset
+```
+
+The bed-leveling module's BLTouch: stow (1475 µs), deploy (650 µs), self-test
+(1780 µs) or alarm reset (2190 µs). A deploy re-arms the trigger latch; the node
+reads "triggered" until the pin settles (~0.75 s), so `probe_map` with this node
+as the contact refuses rather than descends on an undeployed probe.
+
+**Replies:** as `vac_servo`
+**Runs:** `write`; anything but `stow` refused under a fault
+
 ---
 
 ## Motion primitives
@@ -1060,8 +1074,8 @@ are then `leg probe`.
 - `err vac_mapped`: the vacuum node is in the axis map
 - `err not_enabled`: Z isn't energised
 - `err node <id> no_ack`: Z or the vacuum node didn't answer
-- `err node <id> not_stepper`, `err node <id> not_vacuum`: the wrong node
-  type
+- `err node <id> not_stepper`, `err node <id> not_probe`: the wrong node
+  type (the contact must be a vacuum or a bed-level node)
 - `err node <id> engage`: a node didn't engage; the map is put back
 - `err node <id> no_switch`: the switch read failed; the map is put back
 - `err degraded`, `err bad_node`

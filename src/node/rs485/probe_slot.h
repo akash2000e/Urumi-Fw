@@ -1,5 +1,7 @@
-// probe_slot.h — the vacuum's stream-slot participation, for the tool-height
-// probe (docs/tool_probe.md §3.3, §4.1, §4.2).
+// probe_slot.h — a probe node's stream-slot participation, for the tool-height
+// probe (docs/tool_probe.md §3.3, §4.1, §4.2). Used by the vacuum (bed-floor NC
+// switch) and the bed-level module (BLTouch); each type supplies
+// probe_contact_closed() through its probe_contact.h.
 //
 // The bed-floor probe switch is wired to the vacuum node, not to Z, so the Pico
 // has to close the probe's control loop across the bus. It does that by binding
@@ -7,7 +9,7 @@
 // byte to mean "report the switch". The vacuum answers with one stream byte.
 //
 // This lives in a header because the code has two homes: the state and the
-// CMD_ENGAGE handler belong to vacuum.cpp (loop context), while the reply must
+// CMD_ENGAGE handler belong to the type's .cpp (loop context), while the reply must
 // run inside the RX ISR (rs485/isr_generic.cpp) — see §4.2. loop() runs the SSR
 // burst-fire machine, a variable-duration task, and putting it in the reply path
 // is exactly the jitter the probe cannot afford.
@@ -18,7 +20,13 @@
 #include <Arduino.h>
 #include "board.h"
 #include "common.h"
-#include "vacuum/vacuum.h"      // HAL_VACUUM_SWITCH_PIN, via the board's -I
+
+// probe_contact_closed(): true while the probe reads "keep going".
+#if NODE_TYPE == NODE_TYPE_BED_LEVEL
+#include "types/bedlevel/probe_contact.h"
+#else
+#include "types/vacuum/probe_contact.h"
+#endif
 
 // Written by the CMD_ENGAGE handler in loop context, read in the ISR → volatile.
 // Boots disengaged: probeStepMask 0 means every stream byte is ignored, exactly
@@ -43,7 +51,7 @@ static inline void probe_stream_byte(uint8_t b) {
     // No debounce, no filtering, one read (§4.4). The first open is the true
     // surface, and any filter here would spend depth on every probe to reject
     // noise that §5.9 rejects for free once Z has stopped.
-    uint8_t reply = digitalReadFast(HAL_VACUUM_SWITCH_PIN) ? 0x00 : probeDirMask;
+    uint8_t reply = probe_contact_closed() ? probeDirMask : 0x00;
 
     // Every step bit is clear: this byte is a report, never motion. A node that
     // answered with a step bit set would drive whatever stepper holds that slot.

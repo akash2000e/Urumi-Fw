@@ -62,6 +62,7 @@ bool cmdVacPump(const char*);
 bool cmdKnifeOsc(const char*);
 bool cmdKnifeBlower(const char*);
 bool cmdLaser(const char*);
+bool cmdBltouch(const char*);
 bool cmdMakeSafe(const char*);
 
 // ─── axis.cpp — the only command file that WRITES the position model ──────────

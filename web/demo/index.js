@@ -100,6 +100,8 @@ function setConnected(on) {
     cfgPullBtn.disabled = !on;
     cfgPushBtn.disabled = !on || !pushBlob;
     setJobButtons();
+    setMeshButtons();
+    unalarmBtn.disabled = !on;
     if (on) cmdIn.focus();
     else {
         statusPollBox.checked = jogKeysBox.checked = false;
@@ -188,6 +190,12 @@ cmdIn.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
         const line = cmdIn.value.trim();
         if (!line) return;
+        // The controller reads one command per line: several pasted together
+        // reach it as one with stray arguments (`err bad_node`, `err usage`).
+        if (line.split(/\s+/).filter((w) => COMMAND_WORDS.has(w)).length > 1) {
+            textOut(`not sent: send one command per line (${line})`);
+            return;
+        }
         if (history.at(-1) !== line) history.push(line);
         histPos = history.length;
         cmdIn.value = '';
@@ -201,6 +209,47 @@ cmdIn.addEventListener('keydown', (e) => {
 });
 
 stopBtn.addEventListener('click', () => submit('stop'));
+
+/** Command words that never appear as another command's argument. */
+const COMMAND_WORDS = new Set([
+    'bus_include', 'bus_exclude', 'unalarm', 'unstop', 'home', 'goto', 'jog', 'select', 'get',
+    'pingnode', 'nodestat', 'busstat', 'bltouch', 'probe_map', 'probe_end', 'leg', 'mount',
+    'unmount', 'wzero', 'wclear', 'wset', 'axes_map', 'slot_map', 'setorigin', 'mesh',
+]);
+
+// ── unalarm all ───────────────────────────────────────────────────────────────
+// After a power cycle the nodes wait in their bootloaders while the controller
+// may still count them as running, so a plain `unalarm` can answer `unmapped`.
+// Excluding and re-including each node restarts its application; `unalarm`
+// then clears the fault. Nothing moves. Stops at the first reply that isn't ok.
+
+const unalarmBtn   = document.getElementById('unalarm-all');
+const unalarmNodes = document.getElementById('unalarm-nodes');
+const unalarmOut   = document.getElementById('unalarm-out');
+
+unalarmBtn.addEventListener('click', async () => {
+    const ids = unalarmNodes.value.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ids.length === 0 || ids.some((n) => !Number.isInteger(n) || n < 1 || n > 15)) {
+        unalarmOut.textContent = 'nodes: ids 1–15, separated by spaces';
+        return;
+    }
+    unalarmBtn.disabled = true;
+    unalarmOut.textContent = 'running…';
+    const lines = [...ids.flatMap((n) => [`bus_exclude ${n}`, `bus_include ${n}`]), 'unalarm'];
+    try {
+        for (const line of lines) {
+            const reply = await submit(line);
+            if (!reply.startsWith('ok')) {
+                unalarmOut.textContent = `stopped at "${line}": ${reply || 'no reply'}`;
+                return;
+            }
+        }
+        const st = await submit('get status');
+        unalarmOut.textContent = /^state=0\b/.test(st) && / down= /.test(st) ? 'done: IDLE, no node down' : `done, but: ${st}`;
+    } finally {
+        unalarmBtn.disabled = !link;
+    }
+});
 
 // ── status ────────────────────────────────────────────────────────────────────
 // Get status logs to the binary log; the poll only updates the table. During a
@@ -455,6 +504,8 @@ async function pullConfig() {
     mountToolSel.replaceChildren(...Object.entries(pulledConfig?.toolProfiles ?? {})
         .map(([name, t]) => new Option(name, String(t.id))));
     loadLayers();
+    if (meshIn.xmin.value === '') meshBoundsFromConfig();
+    setMeshButtons();
 }
 
 cfgPullBtn.addEventListener('click', pullConfig);
@@ -892,3 +943,289 @@ jobResumeBtn.addEventListener('click', async () => {
     const ok = await session.resume();
     node.data = node.data.replace(/\n$/, ` — ${ok ? 'accepted' : `not taken${session?.hold ? ` (${session.hold}${moving})` : ''}`}\n`);
 });
+
+// ── bed mesh ──────────────────────────────────────────────────────────────────
+// Stepped BLTouch probing over a grid, as text commands. The bed-level node's
+// stream replies are unreliable (it runs on its internal oscillator), so this
+// does not use `probe_map` / `leg probe`: it jogs Z a step at a time and reads
+// the latched trigger with `nodestat`, which the link retries. A never moves,
+// so the probe's cable never winds: home with `home xy` first.
+//
+// Each point: stow, `goto m xy` (parks Z), drop to the last trigger + retract,
+// reset + deploy, coarse pass, up 1 mm, reset + deploy, fine pass, stow,
+// retract. The BLTouch latches its alarm after a trigger, hence the reset
+// before every deploy. Any refusal, fault or unarmed probe stops the run; no
+// motion is retried. Stop mesh ends it after the current step. The result is
+// only downloaded, never sent to the controller.
+
+const meshIn = Object.fromEntries(['nx', 'ny', 'xmin', 'xmax', 'ymin', 'ymax', 'inset', 'node', 'retract',
+    'floor', 'coarse', 'coarse-speed', 'fine', 'fine-speed', 'offx', 'offy']
+    .map((k) => [k, document.getElementById(`mesh-${k}`)]));
+const meshBoundsBtn = document.getElementById('mesh-bounds');
+const meshStartBtn  = document.getElementById('mesh-start');
+const meshStopBtn   = document.getElementById('mesh-stop');
+const meshStateOut  = document.getElementById('mesh-state');
+const meshSummary   = document.getElementById('mesh-summary');
+const meshCsvBtn    = document.getElementById('mesh-csv');
+const meshJsonBtn   = document.getElementById('mesh-json');
+const meshTable     = document.getElementById('mesh-table');
+const meshLog       = document.getElementById('mesh-log');
+
+const meshOut = (line) => log(meshLog, line);
+
+/** The last run: its grid and the trigger Z per point (NaN until probed) — null before any. */
+let mesh = null;
+let meshRunning = false;
+let meshStopAsked = false;
+
+class MeshStop extends Error {}
+
+function setMeshButtons() {
+    const on = !!link && !link.closed;
+    meshStartBtn.disabled = !on || meshRunning;
+    meshStopBtn.disabled = !meshRunning;
+    meshBoundsBtn.disabled = !pulledConfig?.machine.workArea;
+    for (const el of Object.values(meshIn)) el.disabled = meshRunning;
+    const done = !!mesh && mesh.z.some((row) => row.some((z) => !Number.isNaN(z)));
+    meshCsvBtn.disabled = meshJsonBtn.disabled = !done;
+}
+
+/** Bounds from the pulled config's work area, inset. */
+function meshBoundsFromConfig() {
+    const wa = pulledConfig?.machine.workArea;
+    if (!wa) return;
+    const inset = Number(meshIn.inset.value) || 0;
+    const r = (v) => String(Math.round(v * 10) / 10);
+    meshIn.xmin.value = r(wa.xMin + inset);
+    meshIn.xmax.value = r(wa.xMax - inset);
+    meshIn.ymin.value = r(wa.yMin + inset);
+    meshIn.ymax.value = r(wa.yMax - inset);
+}
+
+meshBoundsBtn.addEventListener('click', meshBoundsFromConfig);
+
+/** One line to the controller, logged to the mesh log; the reply, "" on a timeout. */
+async function meshSend(line, quiet = false) {
+    if (!link || link.closed) throw new MeshStop('link closed');
+    const reply = await link.commands().send(line);
+    if (!quiet) meshOut(`→ ${line}  ← ${reply || '(timeout)'}`);
+    return reply;
+}
+
+/** A line that must answer `ok …` (or `node <id> ok`). */
+async function meshOk(line) {
+    let reply = await meshSend(line);
+    // A probe command moves no axis, so a lost one is resent; motion never is.
+    for (let i = 0; i < 3 && line.startsWith('bltouch') && /\btimeout\b|^$/.test(reply); i++) {
+        reply = await meshSend(line);
+    }
+    if (!/^(ok\b|node \d+ ok\b)/.test(reply)) throw new MeshStop(`${line}: ${reply || 'no reply'}`);
+    return reply;
+}
+
+/** `get state busy mpos homed` as an object; throws on a fault state. */
+async function meshStatus() {
+    const reply = await meshSend('get state busy mpos homed', true);
+    const kv = Object.fromEntries(reply.split(/\s+/).map((w) => w.split('=')));
+    const state = Number(kv.state);
+    if (!(state === 0 || state === 7 || state === 8)) throw new MeshStop(`state ${kv.state ?? '?'}: ${reply || 'no reply'}`);
+    const mpos = (kv.mpos ?? '').split(',').map(Number);
+    return { state, busy: kv.busy === '1', z: mpos[2], homed: parseInt(kv.homed ?? '0', 16) };
+}
+
+/** Wait until nothing runs; the machine Z. */
+async function meshIdle(timeoutMs = 180000) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < timeoutMs) {
+        const st = await meshStatus();
+        if (st.state === 0 && !st.busy) return st.z;
+        await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new MeshStop('timed out waiting for the move');
+}
+
+/** The probe node's nodestat, retried on a timeout (reads only). */
+async function meshProbe(node) {
+    let reply = '';
+    for (let i = 0; i < 4; i++) {
+        reply = await meshSend(`nodestat ${node}`, true);
+        if (reply.includes('bltouch')) return { trig: / trig 1\b/.test(reply), armed: / armed 1\b/.test(reply), reply };
+    }
+    throw new MeshStop(`nodestat ${node}: ${reply || 'no reply'}`);
+}
+
+/** Reset the BLTouch's latched alarm, deploy, and require armed and untriggered. */
+async function meshArm(node) {
+    await meshOk(`bltouch ${node} reset`);
+    await new Promise((r) => setTimeout(r, 1000));
+    await meshOk(`bltouch ${node} deploy`);
+    await new Promise((r) => setTimeout(r, 1200));
+    const p = await meshProbe(node);
+    if (p.trig || !p.armed) throw new MeshStop(`probe not ready: ${p.reply}`);
+}
+
+/** Step Z down until the probe triggers; the Z it triggered at. */
+async function meshDescend(node, step, speed, maxMm, floor) {
+    for (let moved = 0; moved < maxMm - 1e-9; moved += step) {
+        if (meshStopAsked) throw new MeshStop('stopped');
+        const st = await meshStatus();
+        if (st.z - step < floor - 1e-6) throw new MeshStop(`floor ${floor} reached at Z ${st.z.toFixed(3)}`);
+        await meshOk(`jog z -${step} ${speed}`);
+        const z = await meshIdle(30000);
+        const p = await meshProbe(node);
+        if (p.trig) return z;
+        if (!p.armed) throw new MeshStop(`probe disarmed: ${p.reply}`);
+    }
+    throw new MeshStop(`no trigger within ${maxMm} mm`);
+}
+
+/** The run's numbers from the inputs, or throws naming the first bad one. */
+function meshParams() {
+    const n = (k) => Number(meshIn[k].value);
+    const p = {
+        nx: n('nx'), ny: n('ny'), xmin: n('xmin'), xmax: n('xmax'), ymin: n('ymin'), ymax: n('ymax'),
+        node: n('node'), retract: n('retract'), floor: n('floor'),
+        coarse: n('coarse'), coarseSpeed: n('coarse-speed'), fine: n('fine'), fineSpeed: n('fine-speed'),
+        offx: n('offx') || 0, offy: n('offy') || 0,
+    };
+    for (const k of ['nx', 'ny']) if (!Number.isInteger(p[k]) || p[k] < 2 || p[k] > 50) throw new Error(`points ${k.slice(1)}: 2 to 50`);
+    for (const k of ['xmin', 'xmax', 'ymin', 'ymax']) if (meshIn[k].value === '' || !Number.isFinite(p[k])) throw new Error(`bounds: ${k} needed`);
+    if (!(p.xmax > p.xmin) || !(p.ymax > p.ymin)) throw new Error('bounds: max must be above min');
+    if (!(p.retract >= 1)) throw new Error('retract: at least 1 mm');
+    if (!(p.floor < 0)) throw new Error('floor: must be below 0');
+    if (!(p.coarse > 0) || !(p.fine > 0) || !(p.fine <= p.coarse)) throw new Error('steps: fine must be above 0 and at most coarse');
+    if (!(p.coarseSpeed > 0) || !(p.fineSpeed > 0)) throw new Error('speeds: above 0');
+    return p;
+}
+
+const meshXs = (m) => [...Array(m.nx).keys()].map((i) => m.xmin + (m.xmax - m.xmin) * i / (m.nx - 1));
+const meshYs = (m) => [...Array(m.ny).keys()].map((j) => m.ymin + (m.ymax - m.ymin) * j / (m.ny - 1));
+
+/** The grid as a table, rows by y with the highest on top; unprobed points blank. */
+function renderMesh() {
+    if (!mesh) { meshTable.replaceChildren(); meshSummary.textContent = '-'; return setMeshButtons(); }
+    const xs = meshXs(mesh), ys = meshYs(mesh);
+    const cell = (tag, text) => Object.assign(document.createElement(tag), {
+        textContent: text, style: 'border: 1px solid; padding: 1px 6px; text-align: right',
+    });
+    const head = document.createElement('tr');
+    head.append(cell('th', 'y \\ x'), ...xs.map((x) => cell('th', x.toFixed(1))));
+    const rowsOut = ys.map((y, j) => {
+        const tr = document.createElement('tr');
+        tr.append(cell('th', y.toFixed(1)), ...mesh.z[j].map((z) => cell('td', Number.isNaN(z) ? '' : z.toFixed(3))));
+        return tr;
+    }).reverse();
+    meshTable.replaceChildren(head, ...rowsOut);
+    const zs = mesh.z.flat().filter((z) => !Number.isNaN(z));
+    meshSummary.textContent = zs.length === 0 ? '-'
+        : `${zs.length}/${mesh.nx * mesh.ny} points · min ${Math.min(...zs).toFixed(3)} · max ${Math.max(...zs).toFixed(3)}`
+          + ` · range ${(Math.max(...zs) - Math.min(...zs)).toFixed(3)} mm`;
+    setMeshButtons();
+}
+
+meshStartBtn.addEventListener('click', async () => {
+    let p;
+    try {
+        p = meshParams();
+    } catch (e) {
+        meshStateOut.textContent = e.message;
+        return;
+    }
+    meshRunning = true;
+    meshStopAsked = false;
+    mesh = { ...p, z: Array.from({ length: p.ny }, () => Array(p.nx).fill(NaN)) };
+    renderMesh();
+    const xs = meshXs(p), ys = meshYs(p);
+    // Serpentine: each row reverses, so XY travels least.
+    const order = ys.flatMap((y, j) => (j % 2 ? [...xs.keys()].reverse() : [...xs.keys()]).map((i) => [i, j]));
+    let last = null;
+    meshOut(`mesh ${p.nx}×${p.ny}, x ${p.xmin}–${p.xmax}, y ${p.ymin}–${p.ymax}`);
+    try {
+        const st = await meshStatus();
+        // X (1), Y (2) and every Z the config names must hold an origin; A is not needed.
+        if (Number.isNaN(st.z) || (st.homed & 0x6) !== 0x6) throw new MeshStop('not homed: run home xy first');
+        await meshOk(`bltouch ${p.node} stow`);
+        await meshOk('goto m z 0 0.6');
+        await meshIdle();
+        for (const [k, [i, j]] of order.entries()) {
+            if (meshStopAsked) throw new MeshStop('stopped');
+            meshStateOut.textContent = `point ${k + 1}/${order.length}: x ${xs[i].toFixed(1)} y ${ys[j].toFixed(1)}`;
+            await meshOk(`goto m xy ${xs[i].toFixed(3)} ${ys[j].toFixed(3)} 0.6`);
+            await meshIdle();
+            if (last !== null) {
+                await meshOk(`goto m z ${Math.min(0, last + p.retract).toFixed(3)} 0.6`);
+                await meshIdle();
+            }
+            await meshArm(p.node);
+            const zc = await meshDescend(p.node, p.coarse, p.coarseSpeed, last === null ? -p.floor : 2 * p.retract, p.floor);
+            await meshOk('jog z 1 0.6');
+            await meshIdle(30000);
+            await meshArm(p.node);
+            const zf = await meshDescend(p.node, p.fine, p.fineSpeed, 2, p.floor);
+            await meshOk(`bltouch ${p.node} stow`);
+            await meshOk(`goto m z ${Math.min(0, zf + p.retract).toFixed(3)} 0.6`);
+            await meshIdle();
+            mesh.z[j][i] = zf;
+            last = zf;
+            meshOut(`point ${k + 1}: x ${xs[i].toFixed(1)} y ${ys[j].toFixed(1)} coarse ${zc.toFixed(3)} fine ${zf.toFixed(3)}`);
+            renderMesh();
+        }
+        await meshOk('goto m z 0 0.6');
+        await meshIdle();
+        meshStateOut.textContent = 'done';
+    } catch (e) {
+        const why = e instanceof MeshStop || e instanceof CommandError ? e.message : `error: ${e.message}`;
+        meshStateOut.textContent = `stopped: ${why}`;
+        meshOut(`stopped: ${why}`);
+        // Stow only: never a recovery move.
+        await meshSend(`bltouch ${p.node} stow`).catch(() => {});
+    } finally {
+        meshRunning = false;
+        renderMesh();
+    }
+});
+
+meshStopBtn.addEventListener('click', () => {
+    meshStopAsked = true;
+    meshStateOut.textContent = 'stopping after this step…';
+});
+
+function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    Object.assign(document.createElement('a'), { href: url, download: name }).click();
+    URL.revokeObjectURL(url);
+}
+
+const stamp = () => new Date().toISOString().slice(0, 10);
+
+meshCsvBtn.addEventListener('click', () => {
+    const xs = meshXs(mesh), ys = meshYs(mesh);
+    const lines = ['x,y,z_trigger'];
+    ys.forEach((y, j) => xs.forEach((x, i) => {
+        if (!Number.isNaN(mesh.z[j][i])) lines.push(`${x.toFixed(3)},${y.toFixed(3)},${mesh.z[j][i].toFixed(3)}`);
+    }));
+    download(`bed-mesh-${stamp()}.csv`, `${lines.join('\n')}\n`, 'text/csv');
+});
+
+// The controller's mesh format (config/mesh-*.jsonc, encodeMesh): tip machine
+// coordinates, heights + up relative to the first point, so the offset there
+// is 0. The probe offset shifts the grid from where the probe was to the tip.
+meshJsonBtn.addEventListener('click', () => {
+    if (mesh.z.flat().some(Number.isNaN)) {
+        meshStateOut.textContent = 'mesh JSON needs every point; download the CSV for a partial run';
+        return;
+    }
+    const ref = mesh.z[0][0];
+    const out = {
+        x0: +(mesh.xmin + mesh.offx).toFixed(3),
+        y0: +(mesh.ymin + mesh.offy).toFixed(3),
+        dx: +((mesh.xmax - mesh.xmin) / (mesh.nx - 1)).toFixed(3),
+        dy: +((mesh.ymax - mesh.ymin) / (mesh.ny - 1)).toFixed(3),
+        z: mesh.z.map((row) => row.map((z) => +(z - ref).toFixed(3))),
+    };
+    const head = `// Bed mesh probed ${new Date().toISOString()}: ${mesh.nx}×${mesh.ny} BLTouch triggers,\n`
+        + `// heights relative to (x0, y0) at machine Z ${ref.toFixed(3)}. Rows by y, columns by x.\n`;
+    download(`mesh-${stamp()}.jsonc`, `${head}${JSON.stringify(out, null, 2)}\n`, 'application/json');
+});
+
+setMeshButtons();

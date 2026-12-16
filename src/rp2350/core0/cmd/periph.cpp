@@ -1,4 +1,4 @@
-// periph.cpp — the five peripheral actuator commands, and makesafe.
+// periph.cpp — the peripheral actuator commands (bltouch included), and makesafe.
 //
 // They were five near-identical 28-line handlers: same gate, the same six-line
 // gate comment pasted verbatim four times, same parse, same relay, same printf.
@@ -80,6 +80,23 @@ bool cmdKnifeOsc(const char* args) { return relayOnOff(args, CMD_KNIFE_OSC); }
 // of what the opcode buys, since the wrong-firmware node is otherwise
 // indistinguishable from an absent one.
 bool cmdLaser(const char* args) { return relayOnOff(args, CMD_LASER); }
+
+// ── bltouch <node> <stow|deploy|test|reset> — bed-level module's BLTouch ─────
+// Deploy re-arms the trigger latch; the node reads "triggered" until the pin
+// has settled (~0.75 s), so a probe started too early refuses rather than
+// descends. Deploying is an "on" for the alarm gate; stowing is always allowed.
+bool cmdBltouch(const char* args) {
+    static const char* const kWords[] = { "stow", "deploy", "test", "reset" };
+    char* end;
+    uint8_t node = parseNode(args, &end);
+    while (*end == ' ') end++;
+    uint8_t action = 0xFF;
+    for (uint8_t i = 0; i < 4; i++)
+        if (strcmp(end, kWords[i]) == 0) action = i;
+    if (!node || action == 0xFF) { Serial.println("err usage"); return true; }
+    if (alarmDeniesOn(action != BLTOUCH_STOW)) return true;
+    return relay(CMD_BLTOUCH, node, action);
+}
 
 // ── makesafe <node> — CMD_MAKE_SAFE: disable and disengage one node ──────────
 // Prints the node's own report from the reply; slot is `-` where it holds none.

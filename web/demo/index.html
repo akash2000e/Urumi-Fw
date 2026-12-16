@@ -75,6 +75,12 @@
       <button class="text-cmd" value="home head" data-head="home-head" disabled>home head</button>
       <select id="home-head"></select>
     </div>
+    <span>alarm</span>
+    <div>
+      <button id="unalarm-all" disabled>Unalarm all</button>
+      nodes <input id="unalarm-nodes" value="1 2 3 4 7 9" style="width: 9em">
+      <span id="unalarm-out"></span>
+    </div>
     <span>tool</span>
     <div>
       <label>head <select id="mount-head"></select></label>
@@ -104,6 +110,48 @@
     <span>a</span>
     <div class="axis"><input type="number" step="any" class="wide"><button class="goto-row" value="m a" disabled>go</button></div>
   </div>
+
+  <h3>Bed mesh</h3>
+  <!-- Stepped BLTouch probing over a grid. Never moves A: home with `home xy`
+       first. Each point: stow, XY, drop to the last trigger + retract, coarse
+       pass, up 1 mm, fine pass, stow, retract. -->
+  <div class="form">
+    <span>points</span>
+    <div class="fields">
+      <label for="mesh-nx">x</label><input type="number" id="mesh-nx" min="2" max="50" step="1" value="5" style="width: 5em"><span></span>
+      <label for="mesh-ny">y</label><input type="number" id="mesh-ny" min="2" max="50" step="1" value="5" style="width: 5em"><span></span>
+    </div>
+    <span>bounds</span>
+    <div class="fields">
+      <label for="mesh-xmin">x</label><span><input type="number" id="mesh-xmin" step="any" style="width: 6em"> – <input type="number" id="mesh-xmax" step="any" style="width: 6em"></span><span>mm, machine</span>
+      <label for="mesh-ymin">y</label><span><input type="number" id="mesh-ymin" step="any" style="width: 6em"> – <input type="number" id="mesh-ymax" step="any" style="width: 6em"></span><span>mm, machine</span>
+      <span></span><button id="mesh-bounds" disabled>from work area</button><span>inset <input type="number" id="mesh-inset" min="0" step="any" value="30" style="width: 4em"> mm</span>
+    </div>
+    <span>probe</span>
+    <div class="fields">
+      <label for="mesh-node">node</label><input type="number" id="mesh-node" min="1" max="15" step="1" value="9" style="width: 5em"><span></span>
+      <label for="mesh-retract">retract</label><input type="number" id="mesh-retract" min="1" step="any" value="10" style="width: 5em"><span>mm above the last trigger</span>
+      <label for="mesh-floor">floor</label><input type="number" id="mesh-floor" step="any" value="-45" style="width: 5em"><span>mm, lowest Z</span>
+      <label for="mesh-coarse">coarse</label><span><input type="number" id="mesh-coarse" min="0.05" step="any" value="0.5" style="width: 4em"> mm × <input type="number" id="mesh-coarse-speed" min="0.02" max="3.98" step="any" value="0.6" style="width: 4em"></span><span>step, × jogFeed</span>
+      <label for="mesh-fine">fine</label><span><input type="number" id="mesh-fine" min="0.01" step="any" value="0.1" style="width: 4em"> mm × <input type="number" id="mesh-fine-speed" min="0.02" max="3.98" step="any" value="0.25" style="width: 4em"></span><span>step, × jogFeed</span>
+      <label for="mesh-offx">offset</label><span><input type="number" id="mesh-offx" step="any" value="0" style="width: 4em"> <input type="number" id="mesh-offy" step="any" value="0" style="width: 4em"></span><span>mm, tip − probe, x y (shifts the saved grid)</span>
+    </div>
+    <span>run</span>
+    <div>
+      <button id="mesh-start" disabled>Start mesh</button>
+      <button id="mesh-stop" disabled>Stop mesh</button>
+      <span id="mesh-state">idle</span>
+    </div>
+    <span>result</span>
+    <div>
+      <span id="mesh-summary">-</span>
+      <button id="mesh-csv" disabled>download CSV</button>
+      <button id="mesh-json" disabled>download mesh JSON</button>
+    </div>
+    <span></span>
+    <table id="mesh-table" style="justify-self: start; border-collapse: collapse"></table>
+  </div>
+  <pre id="mesh-log" style="height: 8em"></pre>
 
   <h3>Work</h3>
   <div class="form">

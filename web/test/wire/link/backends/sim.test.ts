@@ -327,7 +327,7 @@ describe("wire/link/backends/sim: control plane", () => {
             // axes — it is the bring-up verb that surfaces peripherals too.
             // Only 1..4 answer in the default sim bus.
             expect(await link.commands().send("pingnode all")).toBe(
-                "nodes 1=ok 2=ok 3=ok 4=ok 5=timeout 6=timeout 7=timeout 8=timeout",
+                "nodes 1=ok 2=ok 3=ok 4=ok 5=timeout 6=timeout 7=timeout 8=timeout 9=timeout",
             );
             expect(await link.commands().send("pingnode 3")).toBe("node 3 ok");
         });

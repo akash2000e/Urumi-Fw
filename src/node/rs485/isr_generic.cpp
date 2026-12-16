@@ -7,10 +7,11 @@
 #include "board.h"
 #include "rs485/frame.h"
 
-// A vacuum built for probing answers stream bytes, here rather than in loop(),
-// where the SSR state machine would sit in the reply's path.
+// A node built for probing (the vacuum's switch, the bed-level BLTouch) answers
+// stream bytes here rather than in loop(), where the type's own work would sit
+// in the reply's path.
 #ifdef NODE_HAS_PROBE_REPLY
-#include "types/vacuum/probe_slot.h"
+#include "rs485/probe_slot.h"
 #endif
 
 ISR(HAL_USART_RXC_vect) {

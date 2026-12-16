@@ -96,8 +96,10 @@ static const char* probeBind(uint8_t zNode, uint8_t vacNode, NodeStatus* zst) {
         return refuse("node %d not_stepper", zNode);
     if (rpcNodeStatus(CMD_NODE_STATUS, vacNode, 0, &vst) != RPC_OK)
         return refuse("node %d no_ack", vacNode);
-    if (vst.type != NODE_TYPE_VACUUM)
-        return refuse("node %d not_vacuum", vacNode);
+    // The contact is the vacuum's bed-floor switch or the bed-level module's
+    // BLTouch; both answer polls on their slot the same way (rs485/probe_slot.h).
+    if (vst.type != NODE_TYPE_VACUUM && vst.type != NODE_TYPE_BED_LEVEL)
+        return refuse("node %d not_probe", vacNode);
 
     uint8_t map[MOTION_SLOTS] = { SLOT_NONE, SLOT_NONE, SLOT_NONE, SLOT_NONE };
     map[PROBE_Z_SLOT]   = zNode;

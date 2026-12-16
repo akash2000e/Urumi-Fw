@@ -14,6 +14,10 @@
 //   stepper: EN (PD6) high disables every driver; STEP (PD4) low.
 //   vacuum:  the SSR (PD5) and the six servo outputs low.
 //   knife:   the oscillator (PD1) and the blower (PD2) low.
+//   bed level: nothing. Its only output is the BLTouch servo line (PA4), and a
+//            held-low line is not "stowed" -- node_release() sends the stow
+//            pulse instead. A probe left deployed by a reset stays deployed
+//            until the application stows it in node_setup().
 static inline void board_safe_pins(uint8_t type) {
     switch (type) {
     case NODE_TYPE_STEPPER:
@@ -30,6 +34,8 @@ static inline void board_safe_pins(uint8_t type) {
     case NODE_TYPE_KNIFE_OSC:
         PORTD.OUTCLR = PIN1_bm | PIN2_bm;
         PORTD.DIRSET = PIN1_bm | PIN2_bm;
+        break;
+    case NODE_TYPE_BED_LEVEL:
         break;
     default:
         break;

@@ -23,6 +23,8 @@ export const NodeType = {
     KNIFE_OSC: 0x03,
     /** Any node, in its bootloader (GET_TYPE's answer only). */
     BOOT: 0x04,
+    /** Bed-leveling module: a BLTouch, usable as the probe contact. */
+    BED_LEVEL: 0x05,
 } as const;
 
 export type NodeType = (typeof NodeType)[keyof typeof NodeType];

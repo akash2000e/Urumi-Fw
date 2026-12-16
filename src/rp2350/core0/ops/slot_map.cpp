@@ -19,7 +19,8 @@ static bool    fromAxes    = false;
 
 uint8_t nodeStatusSlot(const NodeStatus* st) {
     if (st->hasStepperTail) return st->slot;
-    if (st->type == NODE_TYPE_VACUUM && st->tailLen >= 3) return st->tail[2];
+    if ((st->type == NODE_TYPE_VACUUM || st->type == NODE_TYPE_BED_LEVEL) &&
+        st->tailLen >= 3) return st->tail[2];
     return SLOT_NONE;
 }
 

@@ -183,7 +183,7 @@ extern volatile uint16_t nodeEnabled;
 // `slotNode[]` cannot reach them, and they are exactly the nodes that must not
 // keep running after an estop. Core 0 range-checks operator input against this;
 // Core 1 sweeps it in busStopAll().
-#define BUS_ADDR_MAX 8
+#define BUS_ADDR_MAX 9   // 9 = the bed-leveling module (BLTouch)
 
 // Inter-core request flags: Core 0 records intent, Core 1 enacts the state
 // transition.
